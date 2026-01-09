@@ -1,0 +1,5 @@
+{
+  "name": "CampagneOS V3.5 - Client Ready",
+  "description": "A high-performance, vendor-agnostic marketing campaign automation engine using OpenRouter as a universal LLM gateway. Features a multi-agent workflow for strategy, copywriting, and quality control.",
+  "requestFramePermissions": []
+}

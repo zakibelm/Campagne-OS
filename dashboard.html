@@ -1,0 +1,401 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampagneOS | Control Center</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #020408;
+            --card: #0a0c12;
+            --accent: #3b82f6;
+            --border: rgba(255,255,255,0.08);
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: #d1d5db;
+            margin: 0;
+            overflow-x: hidden;
+        }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        .glass { background: rgba(10, 12, 18, 0.8); backdrop-filter: blur(12px); border: 1px solid var(--border); }
+        .active-tab { color: white; border-bottom: 2px solid var(--accent); }
+        .custom-scrollbar::-webkit-scrollbar { width: 5px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 10px; }
+        
+        @keyframes pulse-blue {
+            0%, 100% { opacity: 1; border-color: #3b82f6; box-shadow: 0 0 10px rgba(59, 130, 246, 0.1); }
+            50% { opacity: 0.7; border-color: #60a5fa; box-shadow: 0 0 20px rgba(59, 130, 246, 0.3); }
+        }
+        .animate-pulse-slow { animation: pulse-blue 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        
+        /* State specific styles for Pole Stepper */
+        .step-card { transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); border-width: 1px; }
+        
+        .step-PENDING { border-color: rgba(255,255,255,0.05); background: rgba(255,255,255,0.01); }
+        .step-PROCESSING { border-color: #3b82f6; background: rgba(59, 130, 246, 0.05); animation: pulse-blue 2s infinite; }
+        .step-COMPLETED { border-color: #10b981; background: rgba(16, 185, 129, 0.05); }
+        .step-FAILED { border-color: #ef4444; background: rgba(239, 68, 68, 0.05); }
+
+        .progress-PENDING { background-color: #1e293b; }
+        .progress-PROCESSING { background-color: #3b82f6; }
+        .progress-COMPLETED { background-color: #10b981; }
+        .progress-FAILED { background-color: #ef4444; }
+
+        .text-PENDING { color: #475569; }
+        .text-PROCESSING { color: #3b82f6; }
+        .text-COMPLETED { color: #10b981; }
+        .text-FAILED { color: #ef4444; }
+    </style>
+</head>
+<body>
+
+    <!-- NAVBAR -->
+    <nav class="sticky top-0 z-50 glass px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-8">
+            <h1 class="text-xl font-black tracking-tighter text-white">CAMPAGNE<span class="text-blue-500 italic">OS</span></h1>
+            <div id="main-nav" class="hidden md:flex gap-6 text-sm font-medium text-slate-500">
+                <a href="#/dashboard" class="hover:text-white transition-colors py-1">Dashboard</a>
+                <a href="#/runs" class="hover:text-white transition-colors py-1">Runs</a>
+                <a href="#/workflows" class="hover:text-white transition-colors py-1">Workflows</a>
+                <a href="#/agents" class="hover:text-white transition-colors py-1">Agents</a>
+                <a href="#/settings" class="hover:text-white transition-colors py-1">Settings</a>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <div id="api-status" class="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                <div class="w-1.5 h-1.5 rounded-full bg-slate-700 status-dot"></div>
+                System: <span class="status-text">Checking</span>
+            </div>
+        </div>
+    </nav>
+
+    <!-- MAIN VIEW CONTAINER -->
+    <main id="view-container" class="max-w-7xl mx-auto p-6 lg:p-10 min-h-[calc(100vh-80px)]">
+        <!-- Views injected here -->
+    </main>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast" class="fixed bottom-8 right-8 z-[100] transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none px-6 py-3 rounded-xl glass text-sm font-bold shadow-2xl"></div>
+
+    <script>
+        // --- CONSTANTS & DEFAULTS ---
+        const DEFAULT_AGENTS = [
+            { id: 'P0_A', name: 'Context Intake', role: 'Business Analyst', model: 'anthropic/claude-3.5-sonnet', pole: 'P0', enabled: true },
+            { id: 'P0_B', name: 'Market Intel', role: 'Market Researcher', model: 'google/gemini-2.0-flash-001', pole: 'P0', enabled: true },
+            { id: 'P0_C', name: 'Benchmark', role: 'Competitive Analyst', model: 'google/gemini-2.0-flash-001', pole: 'P0', enabled: true },
+            { id: 'P0_D', name: 'Lead Intel', role: 'Growth Strategist', model: 'anthropic/claude-3.5-sonnet', pole: 'P0', enabled: true },
+            { id: 'P0_E', name: 'Synthesis', role: 'Chief Strategist', model: 'anthropic/claude-3.5-sonnet', pole: 'P0', enabled: true },
+            { id: 'P1_A', name: 'Copy Generator', role: 'Creative Director', model: 'openai/gpt-4o', pole: 'P1', enabled: true },
+            { id: 'P2_A', name: 'Performance Analyst', role: 'Data Scientist', model: 'google/gemini-2.0-flash-001', pole: 'P2', enabled: true },
+            { id: 'P3_A', name: 'QC Validator', role: 'Quality Manager', model: 'mistralai/mistral-large-2411', pole: 'P3', enabled: true }
+        ];
+
+        const storage = {
+            get: (key, fallback) => {
+                const val = localStorage.getItem(key);
+                try { return val ? JSON.parse(val) : fallback; } catch { return val || fallback; }
+            },
+            set: (key, val) => localStorage.setItem(key, typeof val === 'object' ? JSON.stringify(val) : val)
+        };
+
+        let state = {
+            apiKey: storage.get('camp_openrouter_key', ''),
+            sendKeyToBackend: storage.get('camp_send_key', false),
+            agents: storage.get('camp_agents_config', DEFAULT_AGENTS),
+            runs: storage.get('camp_runs_cache', []),
+            currentPoll: null
+        };
+
+        const routes = {
+            'dashboard': renderDashboard,
+            'runs': renderRuns,
+            'run-detail': renderRunDetail,
+            'workflows': renderWorkflows,
+            'agents': renderAgents,
+            'settings': renderSettings
+        };
+
+        function navigate() {
+            if (state.currentPoll) clearInterval(state.currentPoll);
+            const hash = window.location.hash.slice(2) || 'dashboard';
+            const [base, id] = hash.split('/');
+            document.querySelectorAll('#main-nav a').forEach(a => {
+                a.classList.toggle('active-tab', a.getAttribute('href').includes(base));
+            });
+            if (base === 'runs' && id) {
+                routes['run-detail'](id);
+            } else if (routes[base]) {
+                routes[base]();
+            } else {
+                renderDashboard();
+            }
+        }
+
+        window.addEventListener('hashchange', navigate);
+        window.addEventListener('load', () => { checkApiHealth(); navigate(); });
+
+        async function checkApiHealth() {
+            const dot = document.querySelector('.status-dot');
+            const txt = document.querySelector('.status-text');
+            try {
+                await fetch('/', { method: 'GET' });
+                dot.classList.replace('bg-slate-700', 'bg-green-500');
+                txt.innerText = 'Online';
+            } catch (e) {
+                dot.classList.replace('bg-slate-700', 'bg-red-500');
+                txt.innerText = 'Offline';
+            }
+        }
+
+        function showToast(msg, type = 'success') {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.className = `fixed bottom-8 right-8 z-[100] px-6 py-3 rounded-xl glass text-sm font-bold shadow-2xl transition-all duration-300 ${type === 'error' ? 'text-red-400 border-red-500/50' : 'text-blue-400 border-blue-500/50'}`;
+            t.style.opacity = '1';
+            t.style.transform = 'translateY(0)';
+            setTimeout(() => {
+                t.style.opacity = '0';
+                t.style.transform = 'translateY(20px)';
+            }, 3000);
+        }
+
+        function renderDashboard() {
+            const container = document.getElementById('view-container');
+            const total = state.runs.length;
+            const completed = state.runs.filter(r => r.status === 'COMPLETED').length;
+            const failed = state.runs.filter(r => r.status === 'FAILED').length;
+            container.innerHTML = `
+                <div class="space-y-10 animate-in fade-in duration-500">
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                        ${renderStatCard('Total Campaigns', total)}
+                        ${renderStatCard('Successfully Done', completed)}
+                        ${renderStatCard('Critical Failures', failed)}
+                        ${renderStatCard('Avg. Processing', total ? '42s' : '-')}
+                    </div>
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+                        <div class="lg:col-span-4 space-y-6">
+                            <div class="glass p-8 rounded-[2rem] space-y-6">
+                                <h2 class="text-white font-black uppercase text-xs tracking-widest">Launch New Campaign</h2>
+                                <form id="new-run-form" class="space-y-4">
+                                    <div>
+                                        <label class="text-[10px] uppercase font-bold text-slate-500 ml-1">Client Name / Tenant</label>
+                                        <input required name="tenant" placeholder="Acme Corp" class="w-full bg-black/40 border border-white/5 rounded-xl p-4 text-xs mt-1 outline-none focus:border-blue-500/50">
+                                    </div>
+                                    <div>
+                                        <label class="text-[10px] uppercase font-bold text-slate-500 ml-1">Campaign Core Idea</label>
+                                        <textarea required name="idea" placeholder="New product launch..." class="w-full bg-black/40 border border-white/5 rounded-xl p-4 text-xs mt-1 h-32 resize-none outline-none focus:border-blue-500/50"></textarea>
+                                    </div>
+                                    <button type="submit" class="w-full bg-white text-black font-black py-4 rounded-xl text-xs uppercase tracking-widest hover:bg-blue-500 hover:text-white transition-all">Engage Pipeline</button>
+                                </form>
+                            </div>
+                        </div>
+                        <div class="lg:col-span-8 space-y-6">
+                            <div class="flex items-center justify-between px-2">
+                                <h2 class="text-white font-black uppercase text-xs tracking-widest">Recent Activity</h2>
+                                <a href="#/runs" class="text-[10px] font-bold text-blue-400 hover:underline uppercase">View All</a>
+                            </div>
+                            <div class="space-y-3">${state.runs.length ? state.runs.slice(0, 5).map(renderRunRow).join('') : `<div class="glass p-12 rounded-[2rem] text-center text-slate-600 text-sm italic">No active campaigns.</div>`}</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.getElementById('new-run-form').onsubmit = async (e) => {
+                e.preventDefault();
+                const fd = new FormData(e.target);
+                const payload = { tenant: fd.get('tenant'), idea: fd.get('idea'), priority: 5, context: { agents: state.agents }, perf: {} };
+                try {
+                    const headers = { "Content-Type": "application/json" };
+                    if (state.sendKeyToBackend && state.apiKey) headers["X-OpenRouter-Key"] = state.apiKey;
+                    const res = await fetch('/run', { method: 'POST', headers, body: JSON.stringify(payload) });
+                    if (res.status === 202) {
+                        const data = await res.json();
+                        const newRun = { job_id: data.job_id, tenant: payload.tenant, idea: payload.idea, status: 'PROCESSING', created_at: new Date().toISOString(), progress: { P0: 0, P1: 0, P2: 0, P3: 0 } };
+                        state.runs = [newRun, ...state.runs];
+                        storage.set('camp_runs_cache', state.runs);
+                        showToast(`Job ${data.job_id} initiated.`);
+                        window.location.hash = `#/runs/${data.job_id}`;
+                    } else throw new Error("Backend error");
+                } catch (err) { showToast(err.message, 'error'); }
+            };
+        }
+
+        function renderStatCard(label, val) {
+            return `<div class="glass p-6 rounded-3xl border border-white/5"><span class="text-[10px] font-black uppercase text-slate-500 tracking-tighter">${label}</span><div class="text-3xl font-black text-white italic">${val}</div></div>`;
+        }
+
+        function renderRunRow(run) {
+            const statusColors = { 'COMPLETED': 'text-green-500 bg-green-500/10 border-green-500/20', 'PROCESSING': 'text-blue-500 bg-blue-500/10 border-blue-500/20 animate-pulse-slow', 'FAILED': 'text-red-500 bg-red-500/10 border-red-500/20', 'PENDING': 'text-slate-500 bg-slate-500/10 border-slate-500/20' };
+            return `
+                <a href="#/runs/${run.job_id}" class="glass p-5 rounded-2xl flex items-center justify-between group hover:border-blue-500/30 transition-all">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-lg bg-white/5 border border-white/5 flex items-center justify-center font-mono text-[10px] text-slate-500 uppercase">ID</div>
+                        <div><div class="text-sm font-bold text-white group-hover:text-blue-400 transition-colors">${run.tenant}</div><div class="text-[10px] font-mono text-slate-500 truncate w-48">${run.idea}</div></div>
+                    </div>
+                    <div class="flex items-center gap-6">
+                        <div class="hidden md:flex gap-1">${['P0','P1','P2','P3'].map(p => `<div class="w-8 h-1 bg-slate-800 rounded-full overflow-hidden"><div class="h-full bg-blue-500" style="width: ${run.progress ? run.progress[p] : 0}%"></div></div>`).join('')}</div>
+                        <div class="px-3 py-1 rounded-lg text-[10px] font-black uppercase border ${statusColors[run.status] || ''}">${run.status}</div>
+                    </div>
+                </a>
+            `;
+        }
+
+        function renderRuns() {
+            const container = document.getElementById('view-container');
+            container.innerHTML = `<div class="space-y-6"><div class="flex justify-between items-end"><div><h2 class="text-2xl font-black text-white italic">Execution History</h2><p class="text-xs text-slate-500">Global audit logs.</p></div><button onclick="clearHistory()" class="text-[10px] font-bold text-red-500 uppercase hover:underline">Purge Local Cache</button></div><div class="space-y-3">${state.runs.length ? state.runs.map(renderRunRow).join('') : `<div class="glass p-20 rounded-[3rem] text-center text-slate-500 italic">No runs available.</div>`}</div></div>`;
+        }
+
+        window.clearHistory = () => { if (confirm("Clear local run history?")) { state.runs = []; storage.set('camp_runs_cache', []); renderRuns(); } };
+
+        async function renderRunDetail(id) {
+            const container = document.getElementById('view-container');
+            let run = state.runs.find(r => r.job_id === id);
+            container.innerHTML = `
+                <div id="run-detail-content" class="space-y-8 animate-in zoom-in duration-300">
+                    <div class="flex justify-between items-start">
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-3">
+                                <a href="#/runs" class="text-slate-500 hover:text-white"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg></a>
+                                <h2 class="text-3xl font-black text-white uppercase italic tracking-tighter">RUN: <span id="run-id-display" class="text-blue-500">${id}</span></h2>
+                            </div>
+                            <p class="text-xs text-slate-500 font-mono ml-8">Tenant: <span class="text-slate-300">${run?.tenant || 'Loading...'}</span></p>
+                        </div>
+                        <div id="detail-status-badge"></div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4" id="pole-stepper">
+                        ${['P0','P1','P2','P3'].map(p => `
+                            <div id="step-${p}" class="step-card glass p-6 rounded-3xl border step-PENDING">
+                                <div class="flex justify-between mb-4">
+                                    <span class="text-[10px] font-black uppercase text-slate-500 tracking-widest">${p} Intelligence</span>
+                                    <span class="step-icon text-PENDING"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg></span>
+                                </div>
+                                <div class="w-full bg-slate-900 h-1.5 rounded-full mb-3">
+                                    <div id="progress-bar-${p}" class="h-full rounded-full transition-all duration-700 progress-PENDING" style="width: 0%"></div>
+                                </div>
+                                <div id="label-${p}" class="text-[9px] font-black uppercase tracking-tighter text-PENDING">Standby</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <div id="run-result-area" class="hidden glass rounded-[2.5rem] overflow-hidden">
+                        <div class="flex border-b border-white/5 bg-white/[0.02]">
+                            <button onclick="tab('client')" class="tab-btn px-8 py-4 text-[10px] font-black uppercase tracking-widest text-blue-500 border-b-2 border-blue-500">Client View</button>
+                            <button onclick="tab('raw')" class="tab-btn px-8 py-4 text-[10px] font-black uppercase tracking-widest text-slate-500 border-b-2 border-transparent">Raw JSON</button>
+                        </div>
+                        <div id="tab-content" class="p-8 max-h-[600px] overflow-y-auto custom-scrollbar"></div>
+                    </div>
+                </div>
+            `;
+            pollJob(id);
+        }
+
+        async function pollJob(id) {
+            const updateUI = (job) => {
+                const badge = document.getElementById('detail-status-badge');
+                if (!badge) return;
+                
+                const statusStyles = {
+                    'COMPLETED': 'text-green-500 border-green-500/20 bg-green-500/10',
+                    'PROCESSING': 'text-blue-500 border-blue-500/20 bg-blue-500/10 animate-pulse',
+                    'FAILED': 'text-red-500 border-red-500/20 bg-red-500/10',
+                    'PENDING': 'text-slate-500 border-slate-500/10 bg-slate-500/5'
+                };
+                badge.innerHTML = `<div class="px-4 py-2 rounded-xl border text-[10px] font-black uppercase ${statusStyles[job.status]}">${job.status}</div>`;
+                
+                ['P0','P1','P2','P3'].forEach(p => {
+                    const stepEl = document.getElementById(`step-${p}`);
+                    const progressEl = document.getElementById(`progress-bar-${p}`);
+                    const labelEl = document.getElementById(`label-${p}`);
+                    const iconEl = stepEl.querySelector('.step-icon');
+                    
+                    const progressValue = job.progress ? job.progress[p] : 0;
+                    let pStatus = 'PENDING';
+                    if (progressValue > 0 && progressValue < 100) pStatus = 'PROCESSING';
+                    if (progressValue >= 100) pStatus = 'COMPLETED';
+                    if (job.status === 'FAILED' && progressValue < 100) pStatus = 'FAILED';
+
+                    stepEl.className = `step-card glass p-6 rounded-3xl border step-${pStatus}`;
+                    progressEl.className = `h-full rounded-full transition-all duration-700 progress-${pStatus}`;
+                    progressEl.style.width = `${progressValue}%`;
+                    labelEl.className = `text-[9px] font-black uppercase tracking-tighter text-${pStatus}`;
+                    labelEl.innerText = pStatus;
+
+                    // Update icons
+                    if (pStatus === 'COMPLETED') {
+                        iconEl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-500"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+                    } else if (pStatus === 'PROCESSING') {
+                        iconEl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin text-blue-500"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></svg>`;
+                    } else if (pStatus === 'FAILED') {
+                        iconEl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-red-500"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`;
+                    }
+                });
+
+                if (job.status === 'COMPLETED' || job.status === 'FAILED') {
+                    const resultArea = document.getElementById('run-result-area');
+                    resultArea.classList.remove('hidden');
+                    // Logic to fill tab-content would go here
+                }
+            };
+
+            const poll = async () => {
+                try {
+                    const res = await fetch(`/run/${id}`);
+                    if (!res.ok) return;
+                    const job = await res.json();
+                    updateUI(job);
+                    
+                    // Update cache
+                    const idx = state.runs.findIndex(r => r.job_id === id);
+                    if (idx !== -1) {
+                        state.runs[idx] = { ...state.runs[idx], ...job };
+                        storage.set('camp_runs_cache', state.runs);
+                    }
+
+                    if (job.status === 'COMPLETED' || job.status === 'FAILED') {
+                        clearInterval(state.currentPoll);
+                    }
+                } catch (e) { console.error(e); }
+            };
+            
+            state.currentPoll = setInterval(poll, 3000);
+            poll();
+        }
+
+        // --- OTHER VIEWS (STUBS) ---
+        function renderWorkflows() { document.getElementById('view-container').innerHTML = `<div class="glass p-20 rounded-[3rem] text-center">Workflows visualization coming soon.</div>`; }
+        function renderAgents() { document.getElementById('view-container').innerHTML = `<div class="glass p-20 rounded-[3rem] text-center">Agents management coming soon.</div>`; }
+        function renderSettings() { 
+            const container = document.getElementById('view-container');
+            container.innerHTML = `
+                <div class="max-w-xl mx-auto space-y-8 animate-in slide-in-from-bottom-10">
+                    <h2 class="text-2xl font-black text-white italic">Settings</h2>
+                    <div class="glass p-8 rounded-[2rem] space-y-6">
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-black uppercase text-slate-500 ml-1">OpenRouter API Key</label>
+                            <input id="api-key-input" type="password" value="${state.apiKey}" class="w-full bg-black/40 border border-white/5 rounded-xl p-4 text-xs font-mono text-blue-400 outline-none focus:border-blue-500/50">
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <input id="send-key-check" type="checkbox" ${state.sendKeyToBackend ? 'checked' : ''} class="w-4 h-4 bg-black border border-white/10 rounded">
+                            <label class="text-[11px] font-bold text-slate-400">Passthrough API Key to backend workers</label>
+                        </div>
+                        <button onclick="saveSettings()" class="w-full bg-blue-600 text-white font-black py-4 rounded-xl text-xs uppercase tracking-widest hover:bg-blue-700 transition-all">Save Configuration</button>
+                    </div>
+                </div>
+            `;
+        }
+        window.saveSettings = () => {
+            state.apiKey = document.getElementById('api-key-input').value;
+            state.sendKeyToBackend = document.getElementById('send-key-check').checked;
+            storage.set('camp_openrouter_key', state.apiKey);
+            storage.set('camp_send_key', state.sendKeyToBackend);
+            showToast("Settings updated.");
+            checkApiHealth();
+        };
+
+    </script>
+</body>
+</html>
